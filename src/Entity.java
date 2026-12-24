@@ -88,24 +88,24 @@ public abstract class Entity {
     }
 
     public double getWidth() {
-        if (width<=0){
-            throw new IllegalArgumentException("width must be positive");
-        }
         return width;
     }
 
     public void setWidth(double width) {
+        if (width <= 0) {
+            throw new IllegalArgumentException("width must be positive");
+        }
         this.width = width;
     }
 
     public double getHeight() {
-        if (height<=0){
-            throw new IllegalArgumentException("height must be positive");
-        }
         return height;
     }
 
     public void setHeight(double height) {
+        if (height <= 0) {
+            throw new IllegalArgumentException("height must be positive");
+        }
         this.height = height;
     }
 
@@ -131,4 +131,3 @@ public abstract class Entity {
         this.isSolid = isSolid;
     }
 }
-
