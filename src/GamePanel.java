@@ -24,6 +24,7 @@ public class GamePanel extends JPanel implements KeyListener {
     private Player player;
     private final List<Projectile> projectiles;
     private TestTurret turret;
+    private final List<Pickup> pickups = new ArrayList<>();
     private double turretRespawnTimer;
 
     private final List<Direction> heldFireDirections;
@@ -54,6 +55,13 @@ public class GamePanel extends JPanel implements KeyListener {
         this.player = new Player(startX, startY);
         this.projectiles.clear();
         this.heldFireDirections.clear();
+        this.pickups.clear();
+
+        this.pickups.add(new RedHeartPickup(roomLeft + 60, roomTop + 60));
+        this.pickups.add(new SoulHeartPickup(roomLeft + 120, roomTop + 60));
+        this.pickups.add(new KeyPickup(roomLeft + 180, roomTop + 60));
+        this.pickups.add(new BombPickup(roomLeft + 240, roomTop + 60));
+        this.pickups.add(new CoinPickup(roomLeft + 300, roomTop + 60));
 
         double turretX = roomRight - 140.0;
         double turretY = (roomTop + roomBottom) / 2.0 - 24.0;
@@ -117,6 +125,13 @@ public class GamePanel extends JPanel implements KeyListener {
 
         // 5. Safely remove dead projectiles after the loop
         projectiles.removeIf(p -> !p.isAlive());
+
+        for (Pickup pickup : pickups) {
+            if (pickup.intersects(player)) {
+                pickup.onCollision(player);
+            }
+        }
+        pickups.removeIf(pickup -> !pickup.isAlive());
 
         repaint();
     }
@@ -208,6 +223,9 @@ public class GamePanel extends JPanel implements KeyListener {
             g2.setFont(new Font("SansSerif", Font.BOLD, 13));
             String msg = String.format("Respawning in %.1fs...", Math.max(0.0, turretRespawnTimer));
             g2.drawString(msg, (int) turret.getxCords() - 32, (int) turret.getCentery());
+        }
+        for (Pickup pickup : pickups) {
+            pickup.render(g2);
         }
 
         player.render(g2);

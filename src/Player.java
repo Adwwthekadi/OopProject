@@ -324,7 +324,26 @@ return gershnat;
             facingDirection = Direction.DOWN;
         }
     }
+    public void addKeys(int amount) {
+        if (amount <= 0) {
+            return;
+        }
+        keys += amount;
+    }
 
+    public void addBombs(int amount) {
+        if (amount <= 0) {
+            return;
+        }
+        taemyaMahshya += amount;
+    }
+
+    public void addCoins(int amount) {
+        if (amount <= 0) {
+            return;
+        }
+        gershnat += amount;
+    }
     public boolean canFire() {
         return isAlive() && firingDirection.isActive() && fireCooldownTimer <= 0.0;
     }
