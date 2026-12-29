@@ -6,7 +6,7 @@ A 2D top-down roguelike dungeon crawler built in **Standard Desktop Java SE (Swi
 
 > **Only `GamePanel.java` was made with AI assistance** because I do not understand UI / Swing rendering yet.
 >
-> All core OOP classes and game logic (`Entity.java`, `Direction.java`, `HealthContainer.java`, `Player.java`, and `Projectile.java`) were built by me.
+> All core OOP classes and game logic (`Entity.java`, `Direction.java`, `HealthContainer.java`, `Player.java`, `Projectile.java`, the `Pickup` hierarchy, `Montster.java`, and `Eye.java`) were built by me and my team.
 
 ---
 
@@ -83,12 +83,16 @@ classDiagram
         -double fireCooldownTimer
         -Direction firingDirection
         -Direction facingDirection
+        -Map~Direction, BufferedImage~ sprites
         -List~String~ passiveItems
         +Player(xCords, yCords)
         +Player(characterName, xCords, yCords)
         +isInvincible() boolean
         +canFire() boolean
         +tryFire() Projectile
+        +addKeys(amount) void
+        +addTaemyaMahshya(amount) void
+        +addGershnat(amount) void
     }
 
     class Projectile {
@@ -103,9 +107,53 @@ classDiagram
         +Projectile(centerX, centerY, vx, vy, damage, maxRange, size, fromPlayer)
     }
 
+    class Pickup {
+        <<abstract>>
+        +double SIZE$
+        #Pickup(xCords, yCord)
+        #applyTo(player)* boolean
+        +update(deltatime) void
+        +onCollision(other) void
+    }
+
+    class RedHeartPickup
+    class SoulHeartPickup
+    class KeyPickup
+    class TaemyaMahshyaPickup
+    class GershnatPickup
+
+    class Montster {
+        <<abstract>>
+        -double maxHp
+        -double Hp
+        -double contactDamage
+        -double speed
+        -double damageFlashTimer
+        -Player target
+        -List~Projectile~ spawnedProjectiles
+        #Montster(xCords, yCords, width, height, maxHp, target, speed, contactDamage)
+        +takeDamage(damageAmount) void
+        +onCollision(other) void
+        +update(deltatime) void
+        #updateAI(deltatime)* void
+        #addProjectile(p) void
+        +takeSpawnedProjectiles() List~Projectile~
+        #drawHealthBar(g) void
+        +isFlashing() boolean
+    }
+
+    class Eye {
+        -double flapTime
+        +Eye(xCords, yCords, target)
+        #updateAI(deltatime) void
+        +render(g) void
+    }
+
     class GamePanel {
         -Player player
         -List~Projectile~ projectiles
+        -List~Pickup~ pickups
+        -List~Montster~ monsters
         -TestTurret turret
         -Timer gameTimer
     }
@@ -117,10 +165,22 @@ classDiagram
     Entity <|-- Player
     HealthContainer <|.. Player
     Entity <|-- Projectile
+    Entity <|-- Pickup
+    Pickup <|-- RedHeartPickup
+    Pickup <|-- SoulHeartPickup
+    Pickup <|-- KeyPickup
+    Pickup <|-- TaemyaMahshyaPickup
+    Pickup <|-- GershnatPickup
+    Entity <|-- Montster
+    Montster <|-- Eye
     Player --> Direction : facing / firing
     Player ..> Projectile : spawns
+    Montster --> Player : target
+    Montster ..> Projectile : spawns via outbox
     GamePanel --> Player
     GamePanel --> Projectile
+    GamePanel --> Pickup
+    GamePanel --> Montster
     GamePanel --> Direction
     Main ..> GamePanel : launches
 ```
@@ -131,10 +191,10 @@ classDiagram
 
 | Concept | How It Is Implemented |
 | :--- | :--- |
-| **Encapsulation** | All fields in `Entity`, `Direction`, `Player`, and `Projectile` are `private` with controlled getters/setters. Invalid values are rejected with `IllegalArgumentException` in constructors and setters (`width <= 0`, `height <= 0`, blank name, `damage <= 0`, `maxRange <= 0`). |
-| **Abstraction** | `Entity` is an `abstract` base class defining what every world object must do without concrete details. `HealthContainer` defines the Red/Soul Heart contract without tying pickups or UI to `Player`'s internals. |
-| **Inheritance** | `Player`, `Projectile`, and `GamePanel.TestTurret` extend `Entity`, reusing position, velocity, hitbox, collision checks, and lifecycle state. |
-| **Polymorphism** | `update(double)`, `render(Graphics2D)`, and `onCollision(Entity)` are overridden per subclass so the engine can manage different entities uniformly. |
+| **Encapsulation** | Fields in `Entity`, `Direction`, `Player`, `Projectile`, `Montster`, and `Eye` are `private` with controlled getters/setters. Invalid setup values are rejected with `IllegalArgumentException` in constructors and setters (`width <= 0`, `height <= 0`, blank name, `damage <= 0`, `maxRange <= 0`, `maxHp <= 0`). |
+| **Abstraction** | `Entity`, `Pickup`, and `Montster` are `abstract` classes capturing shared state/lifecycle while delegating unique behavior (`updateAI`, `applyTo`, `render`). `HealthContainer` is an `interface` for the Red/Soul Heart contract. |
+| **Inheritance** | `Player`, `Projectile`, `Pickup`, `Montster`, and `GamePanel.TestTurret` extend `Entity`. Five pickups extend `Pickup`; `Eye` extends `Montster`. |
+| **Polymorphism & Template Method** | `Pickup.onCollision(...)` runs the shared collect-and-kill flow and calls subclass `applyTo(Player)`. `Montster.update(...)` counts down hit-flash, calls subclass `updateAI(deltatime)`, then calls `applyVelocity(deltatime)`. `Projectile.onCollision(...)` damages any `Montster` subclass polymorphically. |
 
 ---
 
@@ -160,62 +220,87 @@ Interface defining the Binding of Isaac **Heart Container Economy**:
 
 ### 4. `Player.java` (`extends Entity implements HealthContainer`)
 Playable hero (`3mo3ega` by default) featuring:
-- **Overloaded Constructors:** `Player(xCords, yCords)` chains via `this("3mo3ega", xCords, yCords)` to `Player(characterName, xCords, yCords)`, which calls `super(...)` and initializes all default stats.
-- **Heart Container Economy:**
-  - Starts with `3.0` / `3.0` Red Hearts, `0.0` Soul Hearts, and enforces a `12.0`-heart total cap (`DEFAULT_MAX_HEARTS`).
-  - `takeDamage`: drains Soul Hearts **first**, then overflows to Red Hearts, starts `1.0s` invincibility frames (`invincibilityTimer`), and calls `kill()` when total health reaches `0`.
-  - `healRedHearts`: refills Red Hearts only, capped at `maxRedHearts` (never refills Soul Hearts).
-  - `addRedHeartContainer`: adds container capacity up to `12.0`, optionally fills it, and trims overflow Soul Hearts.
-  - `removeRedHeartContainer`: shrinks `maxRedHearts` first, clamps `redHearts`, and only kills if `getTotalHearts() <= 0` (so the player can survive on Soul Hearts).
-  - `addSoulHearts`: adds temporary armor hearts up to `12.0 - maxRedHearts`.
-- **Invincibility Frames (i-Frames):** `isInvincible()` checks `invincibilityTimer > 0.0`, `update` counts it down, and `render` creates a rapid blink effect.
-- **Twin-Stick Controls:**
-  - **8-directional WASD movement** (`updateMovementVector()`) with opposite keys canceling and diagonal normalization (`1.0 / Math.sqrt(2.0)`).
-  - **4-directional Arrow-key firing** (`canFire()`, `tryFire()`) with fire-rate cooldown (`1.0 / fireRate`) and `25%` momentum inheritance (`DEFAULT_CARRY_ON_SPEED`).
-- **Consumables & Item Hooks:** `keys` (`0`), `taemyaMahshya` / bombs (`1`), `gershnat` / coins (`0`), plus `passiveItems` (`ArrayList<String>`) and active item charge fields (`activeItemName`, `activeItemCharge`, `activeItemMaxCharge`).
-- **Rendering:** Draws floor shadow, body, head, and directional eyes tracking `firingDirection` or `facingDirection`.
+- **Overloaded Constructors:** `Player(xCords, yCords)` chains via `this("3mo3ega", xCords, yCords)` to `Player(characterName, xCords, yCords)`.
+- **Heart Container Economy:** Starts at `3.0 / 3.0` Red Hearts, `0.0` Soul Hearts, `12.0`-heart total cap (`DEFAULT_MAX_HEARTS`), Soul-before-Red damage depletion, healing cap, container add/remove (surviving on Soul Hearts if Red containers reach `0`), and `1.0s` i-frames with rapid blink in `render`.
+- **Twin-Stick Controls:** 8-directional WASD movement with diagonal normalization (`1.0 / Math.sqrt(2.0)`), and 4-directional Arrow-key shooting (`canFire()`, `tryFire()`) with cooldown (`1.0 / fireRate`) and `25%` momentum inheritance.
+- **Consumables & Item Hooks:** `keys`, `taemyaMahshya` (bombs), `gershnat` (coins) with `addKeys`, `addTaemyaMahshya`, `addGershnat`, plus `passiveItems` (`ArrayList<String>`) and active item charge fields.
+- **4-Directional Sprite Sheet:** Loads `assets/player_sheet.png` (`128 × 48` — 4 frames of `32 × 48`: `DOWN`, `RIGHT`, `LEFT`, `UP`) and draws with `VALUE_INTERPOLATION_NEAREST_NEIGHBOR` at `SPRITE_SCALE` (with procedural fallback if missing).
 
 ### 5. `Projectile.java` (`extends Entity`)
-Shared projectile class for both player shots (`fromPlayer = true`) and enemy shots (`fromPlayer = false`):
-- **Overloaded Constructors:** Center-based spawn (`centerX - size / 2.0`, `centerY - size / 2.0`), non-solid (`false`), validates `damage > 0` and `maxRange > 0`, starts at `heightOffset = DEFAULT_HEIGHT` (`18.0`).
-- **Range & Drop Arc:** Accumulates `distanceTraveled += Math.hypot(dx, dy)` each frame; during the last 25% (`DROP_START_RATIO = 0.75`), drops `heightOffset` to `0.0`, and calls `kill()` once `distanceTraveled >= maxRange`.
-- **Collision:** Enemy projectiles (`!fromPlayer`) hitting `Player` call `player.takeDamage(damage)` and then `kill()`.
-- **Modifier Hooks:** `piercing`, `poison`, and `homing` flags with getters/setters and color-coded rendering (red = enemy, purple = homing, green = poison, light blue = default).
-- **3D-Style Rendering:** Draws a dark shadow on the floor and shifts the projectile body upward by `heightOffset`.
+Shared projectile class for player shots (`fromPlayer = true`) and enemy shots (`fromPlayer = false`):
+- **Overloaded Constructors:** Center-based spawn, non-solid (`false`), validates `damage > 0` and `maxRange > 0`, starts at `heightOffset = DEFAULT_HEIGHT` (`18.0`).
+- **Range & Drop Arc:** Accumulates `distanceTraveled += Math.hypot(dx, dy)`; drops `heightOffset` to `0.0` during the last 25% (`DROP_START_RATIO = 0.75`); calls `kill()` when `distanceTraveled >= maxRange`.
+- **Collision:** Enemy shots damage `Player` and call `kill()`; player shots damage any `Montster` subclass and call `kill()` unless `piercing` is `true`.
+- **Sprite Rendering:** Draws cached `assets/ta3mya tears.png` (crispy Egyptian ta3mya with green herb bite) for default player shots over a floor shadow, and color-coded circles for enemy, homing (purple), and poison (green) shots.
 
-### 6. `GamePanel.java` *(AI-generated test UI)* & `Main.java`
+### 6. Pickup Hierarchy (`abstract class Pickup extends Entity`)
+Using an `abstract class` instead of an `interface` lets all pickups inherit `Entity`, share the `22 × 22` non-solid constructor, and reuse the Template Method in `onCollision`:
+- **`Pickup.java`:** Calls `applyTo(Player)` on overlap and calls `kill()` only when collected (so full-HP players don't waste hearts).
+- **`RedHeartPickup.java`:** Heals `+1.0` Red Heart if below `maxRedHearts`; renders `assets/issac heart.png`.
+- **`SoulHeartPickup.java`:** Adds `+1.0` Soul Heart if total `< DEFAULT_MAX_HEARTS`; renders `assets/soul heart.png`.
+- **`KeyPickup.java`:** Adds `+1` key; renders `assets/key.png`.
+- **`TaemyaMahshyaPickup.java`:** Adds `+1` bomb (`taemyaMahshya`); renders `assets/taemya mahshya.png`.
+- **`GershnatPickup.java`:** Adds `+1` coin (`gershnat`); renders `assets/floos issac.png`.
+
+### 7. Monster Hierarchy (`abstract class Montster extends Entity`)
+- **`Montster.java`:** Holds `maxHp`, `Hp`, `contactDamage`, `speed`, `damageFlashTimer`, `target` (`Player`), and `spawnedProjectiles` outbox. Provides `takeDamage`, player-contact `onCollision`, `update` (Template Method calling `updateAI`), `addProjectile`/`takeSpawnedProjectiles`, `drawHealthBar(Graphics2D)`, and `isFlashing()`.
+- **`Eye.java`:** Chasing winged eyeball enemy (`DEFAULT_SIZE = 34.0`, `DEFAULT_HP = 7.0`, `DEFAULT_SPEED = 115.0`, `DEFAULT_CONTACT_DAMAGE = 0.5`). Steers smoothly toward `3mo3ega` with a sinusoidal hover wobble. Loads and caches `assets/Eye_Sheet.png` (4 frames of `40 × 40`), plays a ping-pong flap sequence (`0 → 1 → 2 → 3 → 2 → 1`), and pre-builds white-silhouette hit-flash frames.
+
+### 8. `GamePanel.java` *(AI-generated test UI)* & `Main.java`
 Single-room Swing / Java 2D test arena running at ~60 FPS (`javax.swing.Timer`, `16 ms` tick):
-- Basement room with tiled floor, beveled walls, and wall clamping for entities.
-- Top HUD bar showing hero name, drawn Red Hearts (full/half/empty containers), blue Soul Hearts, Keys, Bombs, Coins, and `BASEMENT I` badge.
-- Includes a `TestTurret` (`extends Entity`) that fires red damaging projectiles toward the player, takes damage from player shots, displays an HP bar, and respawns after `3.0s`.
+- Basement room with tiled floor, beveled walls, and wall clamping for player and monsters.
+- Top HUD bar using pixel-art `issac heart.png` / `soul heart.png` (with derived empty containers and crisp half-heart slicing), plus `KEYS`, `TAEMYA MAHSHYA`, `GERSHNAT`, and `BASEMENT I` badge.
+- Spawns all 5 pickups, 2 chasing `Eye` enemies, and a respawning `TestTurret`.
 - Game Over overlay with instant restart (`R`).
+
+---
+
+## Assets (`assets/`)
+
+See **[SPRITE_SIZES.md](SPRITE_SIZES.md)** for the full pixel-art canvas, scale (`1 Tile = 32 × 32 → 48 × 48` at `1.5×`), and hitbox reference.
+
+| File | Size | Used By |
+| :--- | :---: | :--- |
+| `player_sheet.png` | `128 × 48` (4 frames) | `Player.java` (`DOWN, RIGHT, LEFT, UP`) |
+| `player.png` | `32 × 48` | Single-frame `3mo3ega` sprite |
+| `Eye_Sheet.png` | `160 × 40` (4 frames) | `Eye.java` (translucent icy-cyan wings) |
+| `ta3mya tears.png` | `16 × 16` | `Projectile.java` (player shots) |
+| `issac heart.png` | `16 × 16` | `RedHeartPickup.java` & HUD hearts |
+| `soul heart.png` | `16 × 16` | `SoulHeartPickup.java` & HUD Soul Hearts |
+| `key.png` | `16 × 20` | `KeyPickup.java` |
+| `floos issac.png` | `22 × 22` | `GershnatPickup.java` |
+| `taemya mahshya.png` | `24 × 24` | `TaemyaMahshyaPickup.java` (spicy red center) |
+| `taemya mahshya_flash.png` | `24 × 24` | Ready for upcoming `Bomb` red-flash animation |
 
 ---
 
 ## How to Run
 
-1. Open `OOPproject` in **IntelliJ IDEA** (or compile with `javac src/*.java` and run `java -cp src Main`).
-2. Run **`Main.java`**.
+1. Open `F:\OOP project` in **IntelliJ IDEA** (or compile with `javac src/*.java` and run `java -cp src Main`).
+2. Run **`Main.java`** with the working directory set to the project root so `assets/` resolves properly.
 
 ### Controls & Debug Test Keys
 
 | Key | Action |
 | :--- | :--- |
 | **`W / A / S / D`** | Move (8 directions, normalized diagonals) |
-| **`Arrow Keys`** | Shoot `Projectile` (4 directions, momentum inheritance) |
+| **`Arrow Keys`** | Shoot ta3mya `Projectile` (4 directions, momentum inheritance) |
+| **`F`** | Spawn an extra `Eye` enemy |
 | **`J`** | Add `+1.0` Soul Heart (test Soul-before-Red damage) |
 | **`H`** | Heal `+1.0` Red Heart (capped at `maxRedHearts`) |
 | **`U`** | Add `+1.0` filled Red Heart container (up to `12.0`) |
 | **`K`** | Remove `1.0` Red Heart container (test Devil Deal survival/death) |
-| **`R`** | Reset the room & revive |
+| **`R`** | Reset the room, pickups, monsters & revive |
 
 ---
 
 ## Roadmap (Next Steps)
 
-- [ ] **Monsters (`extends Entity`):** Abstract `Monster` → `Fly`, `Spider`, `Goblin`, and `Monstro` (Floor 1 Boss state machine)
-- [ ] **Obstacles & Bombs:** `Rock`, `Poop`, and timed `Bomb` explosions
-- [ ] **Pickups:** `RedHeartPickup`, `SoulHeartPickup`, `KeyPickup`, `BombPickup`, `CoinPickup`, `ItemPedestal`
+- [x] **Core Entities:** `Entity`, `Direction`, `HealthContainer`, `Player`, `Projectile`
+- [x] **Pickups:** `Pickup`, `RedHeartPickup`, `SoulHeartPickup`, `KeyPickup`, `TaemyaMahshyaPickup`, `GershnatPickup`
+- [x] **Monster Base & First Enemy:** `Montster` + `Eye` (animated sprite sheet)
+- [ ] **Remaining Monsters:** `Spider` (erratic lunges), `Goblin` (ranged blood shots), and `Monstro` (Floor 1 Boss state machine)
+- [ ] **Obstacles & Bombs:** `Rock`, `Poop`, and timed `Bomb` (using `taemya mahshya.png` + `taemya mahshya_flash.png`)
 - [ ] **Item Design Patterns:**
   - *Mutant Spider* (Decorator Pattern on weapon firing)
   - *Spoon Bender* (Strategy Pattern homing trajectory)
