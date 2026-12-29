@@ -1,9 +1,16 @@
 import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import javax.imageio.ImageIO;
 
 public class Player extends Entity implements HealthContainer {
-public static final double DEFAULT_WIDTH = 36.0, DEFAULT_HEIGHT=44.0;
+public static final double DEFAULT_WIDTH = 36.0, DEFAULT_HEIGHT=48.0;
+public static final double SPRITE_SCALE = 1.5;
 public static final double DEFAULT_MAX_RED_HEARTS= 3.0, DEFAULT_MAX_HEARTS= 12.0,DEFAULT_INVINCIBILITY_TIMER=1.0;
 public static final double DEFAULT_TA3MYA_DAMAGE= 3.5, DEFAULT_FIRE_RATE=2.75;
 public static final double DEFAULT_SPEED= 220.0,DEFAULT_TA3MYA_SPEED=360.0,DEFAULT_TA3MYA_RANGE=360.0;
@@ -37,6 +44,8 @@ public static final double DEFAULT_CARRY_ON_SPEED=0.25;
     private String activeItemName;
     private int activeItemCharge;
     private int activeItemMaxCharge;
+
+    private Map<Direction, BufferedImage> sprites;
 
     public Player(double xCords, double yCords) {
         this("3mo3ega", xCords, yCords);
@@ -77,6 +86,19 @@ public static final double DEFAULT_CARRY_ON_SPEED=0.25;
         this.activeItemName = null;
         this.activeItemCharge = 0;
         this.activeItemMaxCharge = 0;
+
+        this.sprites = new EnumMap<>(Direction.class);
+        try {
+            BufferedImage sheet = ImageIO.read(new File("assets/player_sheet.png"));
+            int frameW = sheet.getWidth() / 4;
+            int frameH = sheet.getHeight();
+            this.sprites.put(Direction.DOWN, sheet.getSubimage(0, 0, frameW, frameH));
+            this.sprites.put(Direction.RIGHT, sheet.getSubimage(frameW, 0, frameW, frameH));
+            this.sprites.put(Direction.LEFT, sheet.getSubimage(frameW * 2, 0, frameW, frameH));
+            this.sprites.put(Direction.UP, sheet.getSubimage(frameW * 3, 0, frameW, frameH));
+        } catch (IOException e) {
+            System.out.println("Could not load assets/player_sheet.png, using fallback drawing.");
+        }
     }
 
     @Override
@@ -112,7 +134,19 @@ updateMovementVector();
 
         // Floor shadow
         g.setColor(new Color(0, 0, 0, 80));
-        g.fillOval(x + 4, y + h - 8, w - 8, 10);
+        g.fillOval(x + 2, y + h - 10, w - 4, 14);
+
+        Direction lookDir = firingDirection.isActive() ? firingDirection : facingDirection;
+        BufferedImage currentSprite = sprites.getOrDefault(lookDir, sprites.get(Direction.DOWN));
+        if (currentSprite != null) {
+            int drawW = (int) Math.round(currentSprite.getWidth() * SPRITE_SCALE);
+            int drawH = (int) Math.round(currentSprite.getHeight() * SPRITE_SCALE);
+            int drawX = x + (w - drawW) / 2;
+            int drawY = y + h - drawH;
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g.drawImage(currentSprite, drawX, drawY, drawW, drawH, null);
+            return;
+        }
 
         int headDiameter = w;
         int bodyWidth = (int) (w * 0.56);
@@ -136,7 +170,6 @@ updateMovementVector();
         g.drawOval(x, y, headDiameter, headDiameter);
 
         // Eyes shifted slightly toward firing or facing direction
-        Direction lookDir = firingDirection.isActive() ? firingDirection : facingDirection;
         int eyeOffsetX = lookDir.getDx() * 3;
         int eyeOffsetY = lookDir.getDy() * 2;
         int eyeSize = 6;
@@ -331,14 +364,14 @@ return gershnat;
         keys += amount;
     }
 
-    public void addBombs(int amount) {
+    public void addTaemyaMahshya(int amount) {
         if (amount <= 0) {
             return;
         }
         taemyaMahshya += amount;
     }
 
-    public void addCoins(int amount) {
+    public void addGershnat(int amount) {
         if (amount <= 0) {
             return;
         }

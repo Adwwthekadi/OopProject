@@ -1,7 +1,11 @@
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,11 +29,16 @@ public class GamePanel extends JPanel implements KeyListener {
     private final List<Projectile> projectiles;
     private TestTurret turret;
     private final List<Pickup> pickups = new ArrayList<>();
+    private final List<Montster> monsters = new ArrayList<>();
     private double turretRespawnTimer;
 
     private final List<Direction> heldFireDirections;
     private final Timer gameTimer;
     private long lastFrameNanos;
+
+    private BufferedImage hudRedHeart;
+    private BufferedImage hudEmptyHeart;
+    private BufferedImage hudSoulHeart;
 
     public GamePanel() {
         setPreferredSize(new Dimension(PANEL_WIDTH, PANEL_HEIGHT));
@@ -40,12 +49,78 @@ public class GamePanel extends JPanel implements KeyListener {
 
         this.projectiles = new ArrayList<>();
         this.heldFireDirections = new ArrayList<>();
+        loadHudSprites();
 
         resetRoom();
 
         this.lastFrameNanos = System.nanoTime();
         this.gameTimer = new Timer(16, e -> tick());
         this.gameTimer.start();
+    }
+
+    private void loadHudSprites() {
+        try {
+            hudRedHeart = ImageIO.read(new File("assets/issac heart.png"));
+            hudEmptyHeart = deriveEmptyHeart(hudRedHeart);
+            try {
+                hudSoulHeart = ImageIO.read(new File("assets/soul heart.png"));
+            } catch (IOException ex) {
+                hudSoulHeart = deriveSoulHeart(hudRedHeart);
+            }
+        } catch (IOException e) {
+            System.out.println("Could not load assets/issac heart.png for HUD, using fallback drawing.");
+            hudRedHeart = null;
+            hudEmptyHeart = null;
+            hudSoulHeart = null;
+        }
+    }
+
+    private static BufferedImage deriveEmptyHeart(BufferedImage src) {
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        for (int py = 0; py < src.getHeight(); py++) {
+            for (int px = 0; px < src.getWidth(); px++) {
+                int argb = src.getRGB(px, py);
+                int a = (argb >>> 24) & 0xFF;
+                if (a == 0) {
+                    continue;
+                }
+                int r = (argb >>> 16) & 0xFF;
+                int gr = (argb >>> 8) & 0xFF;
+                int b = argb & 0xFF;
+                if (r < 40 && gr < 40 && b < 40) {
+                    out.setRGB(px, py, argb); // keep black outline
+                } else {
+                    out.setRGB(px, py, 0xFF3E3236); // muted dark empty container
+                }
+            }
+        }
+        return out;
+    }
+
+    private static BufferedImage deriveSoulHeart(BufferedImage src) {
+        BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        for (int py = 0; py < src.getHeight(); py++) {
+            for (int px = 0; px < src.getWidth(); px++) {
+                int argb = src.getRGB(px, py);
+                int a = (argb >>> 24) & 0xFF;
+                if (a == 0) {
+                    continue;
+                }
+                int r = (argb >>> 16) & 0xFF;
+                int gr = (argb >>> 8) & 0xFF;
+                int b = argb & 0xFF;
+                if ((r < 40 && gr < 40 && b < 40) || (r > 235 && gr > 235 && b > 235)) {
+                    out.setRGB(px, py, argb); // keep black outline & white shine
+                } else {
+                    // Recolor red shading to vivid Soul-Heart blue preserving brightness
+                    int nr = Math.min(255, gr + 35);
+                    int ng = Math.min(255, (int) (r * 0.65) + 45);
+                    int nb = Math.min(255, r + 40);
+                    out.setRGB(px, py, (a << 24) | (nr << 16) | (ng << 8) | nb);
+                }
+            }
+        }
+        return out;
     }
 
     private void resetRoom() {
@@ -60,8 +135,12 @@ public class GamePanel extends JPanel implements KeyListener {
         this.pickups.add(new RedHeartPickup(roomLeft + 60, roomTop + 60));
         this.pickups.add(new SoulHeartPickup(roomLeft + 120, roomTop + 60));
         this.pickups.add(new KeyPickup(roomLeft + 180, roomTop + 60));
-        this.pickups.add(new BombPickup(roomLeft + 240, roomTop + 60));
-        this.pickups.add(new CoinPickup(roomLeft + 300, roomTop + 60));
+        this.pickups.add(new TaemyaMahshyaPickup(roomLeft + 240, roomTop + 60));
+        this.pickups.add(new GershnatPickup(roomLeft + 300, roomTop + 60));
+
+        this.monsters.clear();
+        this.monsters.add(new Eye(roomRight - 140, roomTop + 80, player));
+        this.monsters.add(new Eye(roomRight - 100, roomBottom - 110, player));
 
         double turretX = roomRight - 140.0;
         double turretY = (roomTop + roomBottom) / 2.0 - 24.0;
@@ -101,6 +180,16 @@ public class GamePanel extends JPanel implements KeyListener {
             }
         }
 
+        // 3b. Update monsters (Flies, etc.) & contact damage
+        for (Montster m : monsters) {
+            m.update(deltaTime);
+            clampEntityToRoom(m);
+            projectiles.addAll(m.takeSpawnedProjectiles());
+            if (m.intersects(player)) {
+                m.onCollision(player);
+            }
+        }
+
         // 4. Update projectiles & resolve collisions
         for (Projectile p : projectiles) {
             p.update(deltaTime);
@@ -112,19 +201,30 @@ public class GamePanel extends JPanel implements KeyListener {
 
             if (!p.isFromPlayer() && p.intersects(player)) {
                 p.onCollision(player);
-            } else if (p.isFromPlayer() && turret.isAlive() && p.intersects(turret)) {
-                turret.takeDamage(p.getDamage());
-                if (!turret.isAlive()) {
-                    turretRespawnTimer = 3.0;
+            } else if (p.isFromPlayer()) {
+                for (Montster m : monsters) {
+                    if (m.isAlive() && p.intersects(m)) {
+                        p.onCollision(m);
+                        if (!p.isAlive()) {
+                            break;
+                        }
+                    }
                 }
-                if (!p.isPiercing()) {
-                    p.kill();
+                if (p.isAlive() && turret.isAlive() && p.intersects(turret)) {
+                    turret.takeDamage(p.getDamage());
+                    if (!turret.isAlive()) {
+                        turretRespawnTimer = 3.0;
+                    }
+                    if (!p.isPiercing()) {
+                        p.kill();
+                    }
                 }
             }
         }
 
-        // 5. Safely remove dead projectiles after the loop
+        // 5. Safely remove dead projectiles & monsters after the loop
         projectiles.removeIf(p -> !p.isAlive());
+        monsters.removeIf(m -> !m.isAlive());
 
         for (Pickup pickup : pickups) {
             if (pickup.intersects(player)) {
@@ -228,6 +328,10 @@ public class GamePanel extends JPanel implements KeyListener {
             pickup.render(g2);
         }
 
+        for (Montster m : monsters) {
+            m.render(g2);
+        }
+
         player.render(g2);
 
         for (Projectile p : projectiles) {
@@ -252,9 +356,9 @@ public class GamePanel extends JPanel implements KeyListener {
 
         // Hearts (Red containers + Soul Hearts)
         int heartX = 220;
-        int heartY = 17;
-        int heartSize = 20;
-        int gap = 25;
+        int heartY = 15;
+        int heartSize = 24;
+        int gap = 26;
 
         double maxRed = player.getMaxRedHearts();
         double red = player.getRedHearts();
@@ -278,8 +382,8 @@ public class GamePanel extends JPanel implements KeyListener {
         g2.setColor(new Color(230, 225, 215));
         g2.setFont(new Font("SansSerif", Font.BOLD, 12));
         g2.drawString("KEYS: " + player.getKeys()
-                + "   BOMBS: " + player.getTaemyaMahshya()
-                + "   COINS: " + player.getGershnat(), 560, 33);
+                + "   TAEMYA MAHSHYA: " + player.getTaemyaMahshya()
+                + "   GERSHNAT: " + player.getGershnat(), 470, 33);
 
         // Floor badge
         g2.setColor(new Color(55, 85, 145));
@@ -290,6 +394,25 @@ public class GamePanel extends JPanel implements KeyListener {
     }
 
     private void drawHeartIcon(Graphics2D g2, int x, int y, int size, double fill, Color color, boolean drawOutline) {
+        if (hudRedHeart != null) {
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            if (drawOutline && hudEmptyHeart != null) {
+                g2.drawImage(hudEmptyHeart, x, y, size, size, null);
+            }
+            BufferedImage activeSprite = drawOutline ? hudRedHeart : hudSoulHeart;
+            if (activeSprite != null) {
+                if (fill >= 0.99) {
+                    g2.drawImage(activeSprite, x, y, size, size, null);
+                } else if (fill >= 0.49) {
+                    int halfSrcW = activeSprite.getWidth() / 2;
+                    int halfDstW = size / 2;
+                    g2.drawImage(activeSprite, x, y, x + halfDstW, y + size,
+                            0, 0, halfSrcW, activeSprite.getHeight(), null);
+                }
+            }
+            return;
+        }
+
         if (drawOutline) {
             g2.setColor(new Color(65, 50, 50));
             g2.fillOval(x, y, size, size);
@@ -315,7 +438,7 @@ public class GamePanel extends JPanel implements KeyListener {
     private void drawControlsFooter(Graphics2D g2) {
         g2.setColor(new Color(235, 220, 200, 210));
         g2.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        String controls = "WASD: Move  |  Arrows: Shoot  |  J: +Soul Heart  |  H: Heal  |  U/K: +/- Red Container  |  R: Reset";
+        String controls = "WASD: Move  |  Arrows: Shoot  |  F: +Eye  |  J: +Soul  |  H: Heal  |  U/K: +/- Container  |  R: Reset";
         FontMetrics fm = g2.getFontMetrics();
         int textX = (PANEL_WIDTH - fm.stringWidth(controls)) / 2;
         g2.drawString(controls, textX, PANEL_HEIGHT - 18);
@@ -366,6 +489,7 @@ public class GamePanel extends JPanel implements KeyListener {
             case KeyEvent.VK_H -> player.healRedHearts(1.0);
             case KeyEvent.VK_U -> player.addRedHeartContainer(1.0, true);
             case KeyEvent.VK_K -> player.removeRedHeartContainer(1.0);
+            case KeyEvent.VK_F -> monsters.add(new Eye(roomRight - 100, roomTop + 100, player));
             case KeyEvent.VK_R -> resetRoom();
             default -> {
             }
