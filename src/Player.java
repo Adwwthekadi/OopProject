@@ -47,6 +47,18 @@ public static final double DEFAULT_CARRY_ON_SPEED=0.25;
 
     private Map<Direction, BufferedImage> sprites;
 
+    private static boolean isaacSheetAttempted = false;
+    private static boolean isaacSheetLoaded = false;
+    private static Map<Direction, BufferedImage> headIdle;
+    private static Map<Direction, BufferedImage> headShoot;
+    private static BufferedImage[] walkUpDown;
+    private static BufferedImage[] walkRight;
+    private static BufferedImage[] specialPoses;
+
+    private double walkAnimTimer = 0.0;
+    private double shootBlinkTimer = 0.0;
+    private double hurtPoseTimer = 0.0;
+
     public Player(double xCords, double yCords) {
         this("3mo3ega", xCords, yCords);
     }
@@ -99,6 +111,40 @@ public static final double DEFAULT_CARRY_ON_SPEED=0.25;
         } catch (IOException e) {
             System.out.println("Could not load assets/player_sheet.png, using fallback drawing.");
         }
+        loadIsaacSheetIfNeeded();
+    }
+
+    private static void loadIsaacSheetIfNeeded() {
+        if (isaacSheetAttempted) {
+            return;
+        }
+        isaacSheetAttempted = true;
+        try {
+            BufferedImage sheet = ImageIO.read(new File("assets/player_isaac_sheet.png"));
+            if (sheet.getWidth() < 320 || sheet.getHeight() < 128) {
+                return;
+            }
+            headIdle = new EnumMap<>(Direction.class);
+            headShoot = new EnumMap<>(Direction.class);
+            Direction[] dirs = { Direction.DOWN, Direction.RIGHT, Direction.UP, Direction.LEFT };
+            for (int d = 0; d < 4; d++) {
+                headIdle.put(dirs[d], sheet.getSubimage((d * 2) * 32, 0, 32, 36));
+                headShoot.put(dirs[d], sheet.getSubimage((d * 2 + 1) * 32, 0, 32, 36));
+            }
+            walkUpDown = new BufferedImage[10];
+            walkRight = new BufferedImage[10];
+            for (int i = 0; i < 10; i++) {
+                walkUpDown[i] = sheet.getSubimage(i * 32, 36, 32, 20);
+                walkRight[i] = sheet.getSubimage(i * 32, 56, 32, 20);
+            }
+            specialPoses = new BufferedImage[8];
+            for (int i = 0; i < 8; i++) {
+                specialPoses[i] = sheet.getSubimage(i * 32, 76, 32, 52);
+            }
+            isaacSheetLoaded = true;
+        } catch (IOException e) {
+            System.out.println("Could not load assets/player_isaac_sheet.png, using player_sheet.png fallback.");
+        }
     }
 
     @Override
@@ -112,6 +158,13 @@ public static final double DEFAULT_CARRY_ON_SPEED=0.25;
         }
 updateMovementVector();
         applyVelocity(deltatime);
+        if (Math.abs(getxVelocity()) > 1.0 || Math.abs(getyVelocity()) > 1.0) {
+            walkAnimTimer += deltatime;
+        } else {
+            walkAnimTimer = 0.0;
+        }
+        shootBlinkTimer = Math.max(0.0, shootBlinkTimer - deltatime);
+        hurtPoseTimer = Math.max(0.0, hurtPoseTimer - deltatime);
         if (fireCooldownTimer > 0.0) {
             fireCooldownTimer = Math.max(0.0, fireCooldownTimer - deltatime);
         }
@@ -119,7 +172,22 @@ updateMovementVector();
 
     @Override
     public void render(Graphics2D g) {
+        int x = (int) Math.round(getxCords());
+        int y = (int) Math.round(getyCords());
+        int w = (int) Math.round(getWidth());
+        int h = (int) Math.round(getHeight());
+
         if (!isAlive()) {
+            if (isaacSheetLoaded) {
+                g.setColor(new Color(0, 0, 0, 80));
+                g.fillOval(x + 2, y + h - 10, w - 4, 14);
+                int poseDrawW = (int) Math.round(32 * SPRITE_SCALE);
+                int poseDrawH = (int) Math.round(52 * SPRITE_SCALE);
+                int poseX = x + (w - poseDrawW) / 2;
+                int poseY = y + h - poseDrawH + (int) Math.round(4 * SPRITE_SCALE);
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                g.drawImage(specialPoses[7], poseX, poseY, poseDrawW, poseDrawH, null);
+            }
             return;
         }
 
@@ -127,16 +195,64 @@ updateMovementVector();
             return;
         }
 
-        int x = (int) Math.round(getxCords());
-        int y = (int) Math.round(getyCords());
-        int w = (int) Math.round(getWidth());
-        int h = (int) Math.round(getHeight());
-
         // Floor shadow
         g.setColor(new Color(0, 0, 0, 80));
         g.fillOval(x + 2, y + h - 10, w - 4, 14);
 
         Direction lookDir = firingDirection.isActive() ? firingDirection : facingDirection;
+        if (isaacSheetLoaded) {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            if (hurtPoseTimer > 0.0) {
+                BufferedImage pose = specialPoses[hurtPoseTimer > 0.125 ? 5 : 6];
+                int poseDrawW = (int) Math.round(32 * SPRITE_SCALE);
+                int poseDrawH = (int) Math.round(52 * SPRITE_SCALE);
+                int poseX = x + (w - poseDrawW) / 2;
+                int poseY = y + h - poseDrawH + (int) Math.round(4 * SPRITE_SCALE);
+                g.drawImage(pose, poseX, poseY, poseDrawW, poseDrawH, null);
+                return;
+            }
+
+            double vx = getxVelocity();
+            double vy = getyVelocity();
+            boolean isMoving = Math.abs(vx) > 1.0 || Math.abs(vy) > 1.0;
+            int frameIdx = isMoving ? ((int) (walkAnimTimer * 14.0)) % 10 : 0;
+
+            BufferedImage body;
+            boolean flipBody = false;
+            if (Math.abs(vx) > 1.0) {
+                body = walkRight[frameIdx];
+                flipBody = (vx < 0);
+            } else if (Math.abs(vy) > 1.0) {
+                body = walkUpDown[frameIdx];
+            } else if (facingDirection == Direction.LEFT) {
+                body = walkRight[0];
+                flipBody = true;
+            } else if (facingDirection == Direction.RIGHT) {
+                body = walkRight[0];
+            } else {
+                body = walkUpDown[0];
+            }
+
+            Map<Direction, BufferedImage> headMap = (shootBlinkTimer > 0.0) ? headShoot : headIdle;
+            BufferedImage head = headMap.getOrDefault(lookDir, headMap.get(Direction.DOWN));
+
+            int fullDrawW = (int) Math.round(32 * SPRITE_SCALE);
+            int fullDrawH = (int) Math.round(48 * SPRITE_SCALE);
+            int drawX = x + (w - fullDrawW) / 2;
+            int drawY = y + h - fullDrawH;
+            int bodyDrawH = (int) Math.round(20 * SPRITE_SCALE);
+            int bodyY = drawY + (int) Math.round(29 * SPRITE_SCALE);
+            int headDrawH = (int) Math.round(36 * SPRITE_SCALE);
+
+            if (flipBody) {
+                g.drawImage(body, drawX + fullDrawW, bodyY, -fullDrawW, bodyDrawH, null);
+            } else {
+                g.drawImage(body, drawX, bodyY, fullDrawW, bodyDrawH, null);
+            }
+            g.drawImage(head, drawX, drawY, fullDrawW, headDrawH, null);
+            return;
+        }
+
         BufferedImage currentSprite = sprites.getOrDefault(lookDir, sprites.get(Direction.DOWN));
         if (currentSprite != null) {
             int drawW = (int) Math.round(currentSprite.getWidth() * SPRITE_SCALE);
@@ -224,6 +340,7 @@ updateMovementVector();
             kill();
         }
         invincibilityTimer=DEFAULT_INVINCIBILITY_TIMER;
+        hurtPoseTimer = 0.25;
 
         return true;
     }
@@ -388,6 +505,7 @@ return gershnat;
         double vx = firingDirection.getDx() * ta3myaSpeed + getxVelocity() * DEFAULT_CARRY_ON_SPEED;
         double vy = firingDirection.getDy() * ta3myaSpeed + getyVelocity() * DEFAULT_CARRY_ON_SPEED;
         fireCooldownTimer = 1.0 / fireRate;
+        shootBlinkTimer = 0.14;
         return new Projectile(getCenterx(), getCentery(), vx, vy, ta3myaDamage, ta3myaRange, true);
     }
 }

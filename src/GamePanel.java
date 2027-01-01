@@ -140,7 +140,8 @@ public class GamePanel extends JPanel implements KeyListener {
 
         this.monsters.clear();
         this.monsters.add(new Eye(roomRight - 140, roomTop + 80, player));
-        this.monsters.add(new Eye(roomRight - 100, roomBottom - 110, player));
+        this.monsters.add(new Spider(roomRight - 220, roomTop + 140, player));
+        this.monsters.add(new Hanafy(roomRight - 180, (roomTop + roomBottom) / 2.0 - Hanafy.DEFAULT_HEIGHT / 2.0, player));
 
         double turretX = roomRight - 140.0;
         double turretY = (roomTop + roomBottom) / 2.0 - 24.0;
@@ -270,6 +271,7 @@ public class GamePanel extends JPanel implements KeyListener {
 
         drawRoom(g2);
         drawEntities(g2);
+        drawBossHealthBar(g2);
         drawHud(g2);
         drawControlsFooter(g2);
 
@@ -329,14 +331,93 @@ public class GamePanel extends JPanel implements KeyListener {
         }
 
         for (Montster m : monsters) {
-            m.render(g2);
+            if (!(m instanceof Hanafy && ((Hanafy) m).isAirBorne())) {
+                m.render(g2);
+            }
         }
 
         player.render(g2);
 
+        for (Montster m : monsters) {
+            if (m instanceof Hanafy && ((Hanafy) m).isAirBorne()) {
+                m.render(g2);
+            }
+        }
+
         for (Projectile p : projectiles) {
             p.render(g2);
         }
+    }
+
+    private void drawBossHealthBar(Graphics2D g2) {
+        Hanafy boss = null;
+        for (Montster m : monsters) {
+            if (m.isAlive() && m instanceof Hanafy) {
+                boss = (Hanafy) m;
+                break;
+            }
+        }
+        if (boss == null) {
+            return;
+        }
+
+        int barW = 360;
+        int barH = 22;
+        int barX = (PANEL_WIDTH - barW) / 2 + 16;
+        int barY = roomBottom - 36;
+
+        // Boss portrait badge on left edge
+        int badgeSize = 46;
+        int badgeX = barX - badgeSize + 10;
+        int badgeY = barY + (barH - badgeSize) / 2;
+        g2.setColor(new Color(28, 22, 24, 235));
+        g2.fillRoundRect(badgeX, badgeY, badgeSize, badgeSize, 10, 10);
+        g2.setColor(new Color(215, 165, 70));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawRoundRect(badgeX, badgeY, badgeSize, badgeSize, 10, 10);
+        g2.setStroke(new BasicStroke(1f));
+
+        BufferedImage portrait = Hanafy.getBossPortrait();
+        if (portrait != null) {
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g2.drawImage(portrait, badgeX + 2, badgeY + 2, badgeSize - 4, badgeSize - 4, null);
+        }
+
+        // Boss title & numeric HP
+        g2.setFont(new Font("SansSerif", Font.BOLD, 13));
+        String title = "HANAFY";
+        String hpText = (int) Math.ceil(boss.getHp()) + " / " + (int) boss.getMaxHp();
+        g2.setColor(new Color(0, 0, 0, 180));
+        g2.drawString(title, barX + 16, barY - 5);
+        g2.setColor(new Color(255, 220, 130));
+        g2.drawString(title, barX + 15, barY - 6);
+
+        FontMetrics fm = g2.getFontMetrics();
+        int hpX = barX + barW - fm.stringWidth(hpText) - 4;
+        g2.setColor(new Color(0, 0, 0, 180));
+        g2.drawString(hpText, hpX + 1, barY - 5);
+        g2.setColor(new Color(245, 240, 235));
+        g2.drawString(hpText, hpX, barY - 6);
+
+        // Bar background
+        g2.setColor(new Color(26, 18, 20, 235));
+        g2.fillRoundRect(barX, barY, barW, barH, 8, 8);
+
+        // Crimson HP fill with top highlight strip
+        double ratio = Math.max(0.0, Math.min(1.0, boss.getHp() / boss.getMaxHp()));
+        int fillW = (int) Math.round((barW - 4) * ratio);
+        if (fillW > 0) {
+            g2.setColor(new Color(205, 42, 42));
+            g2.fillRoundRect(barX + 2, barY + 2, fillW, barH - 4, 6, 6);
+            g2.setColor(new Color(255, 115, 105, 135));
+            g2.fillRect(barX + 4, barY + 4, Math.max(0, fillW - 4), 4);
+        }
+
+        // Crisp dark + gold border
+        g2.setColor(new Color(215, 165, 70));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawRoundRect(barX, barY, barW, barH, 8, 8);
+        g2.setStroke(new BasicStroke(1f));
     }
 
     private void drawHud(Graphics2D g2) {
@@ -438,7 +519,7 @@ public class GamePanel extends JPanel implements KeyListener {
     private void drawControlsFooter(Graphics2D g2) {
         g2.setColor(new Color(235, 220, 200, 210));
         g2.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        String controls = "WASD: Move  |  Arrows: Shoot  |  F: +Eye  |  J: +Soul  |  H: Heal  |  U/K: +/- Container  |  R: Reset";
+        String controls = "WASD: Move  |  Arrows: Shoot  |  F: +Eye  |  G: +Spider  |  B: +Hanafy  |  J: +Soul  |  H: Heal  |  U/K: +/- Container  |  R: Reset";
         FontMetrics fm = g2.getFontMetrics();
         int textX = (PANEL_WIDTH - fm.stringWidth(controls)) / 2;
         g2.drawString(controls, textX, PANEL_HEIGHT - 18);
@@ -490,6 +571,8 @@ public class GamePanel extends JPanel implements KeyListener {
             case KeyEvent.VK_U -> player.addRedHeartContainer(1.0, true);
             case KeyEvent.VK_K -> player.removeRedHeartContainer(1.0);
             case KeyEvent.VK_F -> monsters.add(new Eye(roomRight - 100, roomTop + 100, player));
+            case KeyEvent.VK_G -> monsters.add(new Spider(roomRight - 140, roomBottom - 140, player));
+            case KeyEvent.VK_B -> monsters.add(new Hanafy(roomRight - 180, (roomTop + roomBottom) / 2.0 - Hanafy.DEFAULT_HEIGHT / 2.0, player));
             case KeyEvent.VK_R -> resetRoom();
             default -> {
             }
