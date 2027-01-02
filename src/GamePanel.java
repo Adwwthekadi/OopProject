@@ -141,7 +141,7 @@ public class GamePanel extends JPanel implements KeyListener {
         this.monsters.clear();
         this.monsters.add(new Eye(roomRight - 140, roomTop + 80, player));
         this.monsters.add(new Spider(roomRight - 220, roomTop + 140, player));
-        this.monsters.add(new Goblin(roomRight - 140, roomBottom - 110, player));
+        this.monsters.add(new TamerDosny(roomRight - 140, roomBottom - 110, player));
         this.monsters.add(new Hanafy(roomRight - 180, (roomTop + roomBottom) / 2.0 - Hanafy.DEFAULT_HEIGHT / 2.0, player));
 
         double turretX = roomRight - 140.0;
@@ -520,7 +520,7 @@ public class GamePanel extends JPanel implements KeyListener {
     private void drawControlsFooter(Graphics2D g2) {
         g2.setColor(new Color(235, 220, 200, 210));
         g2.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        String controls = "WASD: Move | Arrows: Shoot | F:+Eye G:+Spider T:+Goblin B:+Hanafy | J:+Soul H:Heal U/K:±Heart | R:Reset";
+        String controls = "WASD: Move | Arrows: Shoot | F:+Eye G:+Spider T:+Tamer B:+Hanafy | J:+Soul H:Heal U/K:±Heart | R:Reset";
         FontMetrics fm = g2.getFontMetrics();
         int textX = (PANEL_WIDTH - fm.stringWidth(controls)) / 2;
         g2.drawString(controls, textX, PANEL_HEIGHT - 18);
@@ -573,7 +573,7 @@ public class GamePanel extends JPanel implements KeyListener {
             case KeyEvent.VK_K -> player.removeRedHeartContainer(1.0);
             case KeyEvent.VK_F -> monsters.add(new Eye(roomRight - 100, roomTop + 100, player));
             case KeyEvent.VK_G -> monsters.add(new Spider(roomRight - 140, roomBottom - 140, player));
-            case KeyEvent.VK_T -> monsters.add(new Goblin(roomRight - 140, roomBottom - 120, player));
+            case KeyEvent.VK_T -> monsters.add(new TamerDosny(roomRight - 140, roomBottom - 120, player));
             case KeyEvent.VK_B -> monsters.add(new Hanafy(roomRight - 180, (roomTop + roomBottom) / 2.0 - Hanafy.DEFAULT_HEIGHT / 2.0, player));
             case KeyEvent.VK_R -> resetRoom();
             default -> {

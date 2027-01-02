@@ -6,7 +6,7 @@ A 2D top-down roguelike dungeon crawler built in **Standard Desktop Java SE (Swi
 
 > **Only `GamePanel.java` was made with AI assistance** because I do not understand UI / Swing rendering yet.
 >
-> All core OOP classes and game logic (`Entity.java`, `Direction.java`, `HealthContainer.java`, `Player.java`, `Projectile.java`, the `Pickup` hierarchy, `Montster.java`, `Eye.java`, `Spider.java`, and `Hanafy.java`) were built by me and my team.
+> All core OOP classes and game logic (`Entity.java`, `Direction.java`, `HealthContainer.java`, `Player.java`, `Projectile.java`, the `Pickup` hierarchy, `Montster.java`, `Eye.java`, `Spider.java`, `TamerDosny.java`, and `Hanafy.java`) were built by me and my team.
 
 ---
 
@@ -160,6 +160,15 @@ classDiagram
         +render(g) void
     }
 
+    class TamerDosny {
+        -double fireTime
+        -boolean facingLeft
+        -Direction lookDirection
+        +TamerDosny(xCords, yCords, target)
+        #updateAI(deltatime) void
+        +render(g) void
+    }
+
     class Hanafy {
         -State state
         -double stateTime
@@ -204,6 +213,7 @@ classDiagram
     Entity <|-- Montster
     Montster <|-- Eye
     Montster <|-- Spider
+    Montster <|-- TamerDosny
     Montster <|-- Hanafy
     Player --> Direction : facing / firing
     Player ..> Projectile : spawns
@@ -223,9 +233,9 @@ classDiagram
 
 | Concept | How It Is Implemented |
 | :--- | :--- |
-| **Encapsulation** | Fields in `Entity`, `Direction`, `Player`, `Projectile`, `Montster`, `Eye`, `Spider`, and `Hanafy` are `private` with controlled getters/setters. Invalid setup values are rejected with `IllegalArgumentException` in constructors and setters (`width <= 0`, `height <= 0`, blank name, `damage <= 0`, `maxRange <= 0`, `maxHp <= 0`). |
+| **Encapsulation** | Fields in `Entity`, `Direction`, `Player`, `Projectile`, `Montster`, `Eye`, `Spider`, `TamerDosny`, and `Hanafy` are `private` with controlled getters/setters. Invalid setup values are rejected with `IllegalArgumentException` in constructors and setters (`width <= 0`, `height <= 0`, blank name, `damage <= 0`, `maxRange <= 0`, `maxHp <= 0`). |
 | **Abstraction** | `Entity`, `Pickup`, and `Montster` are `abstract` classes capturing shared state/lifecycle while delegating unique behavior (`updateAI`, `applyTo`, `render`). `HealthContainer` is an `interface` for the Red/Soul Heart contract. |
-| **Inheritance** | `Player`, `Projectile`, `Pickup`, `Montster`, and `GamePanel.TestTurret` extend `Entity`. Five pickups extend `Pickup`; `Eye`, `Spider`, and `Hanafy` extend `Montster`. |
+| **Inheritance** | `Player`, `Projectile`, `Pickup`, `Montster`, and `GamePanel.TestTurret` extend `Entity`. Five pickups extend `Pickup`; `Eye`, `Spider`, `TamerDosny`, and `Hanafy` extend `Montster`. |
 | **Polymorphism, Template Method & State Machine** | `Pickup.onCollision(...)` runs the shared collect-and-kill flow and calls subclass `applyTo(Player)`. `Montster.update(...)` counts down hit-flash, calls subclass `updateAI(deltatime)`, then calls `applyVelocity(deltatime)`. `Hanafy` overrides `takeDamage(...)` and `onCollision(...)` to ignore hits while `isAirBorne()`, and drives a 7-state `enum State` boss AI machine (`IDLE`, `HOP`, `CHARGE_SPIT`, `SPIT`, `LEAP_CHARGE`, `LEAP_AIR`, `LAND_SLAM`). |
 
 ---
@@ -278,6 +288,7 @@ Using an `abstract class` instead of an `interface` lets all pickups inherit `En
 - **`Montster.java`:** Holds `maxHp`, `Hp`, `contactDamage`, `speed`, `damageFlashTimer`, `target` (`Player`), and `spawnedProjectiles` outbox. Provides `takeDamage`, player-contact `onCollision`, `update` (Template Method calling `updateAI`), `addProjectile`/`takeSpawnedProjectiles`, `drawHealthBar(Graphics2D)`, and `isFlashing()`.
 - **`Eye.java`:** Chasing winged eyeball enemy (`DEFAULT_SIZE = 34.0`, `DEFAULT_HP = 7.0`, `DEFAULT_SPEED = 115.0`, `DEFAULT_CONTACT_DAMAGE = 0.5`). Steers smoothly toward `3mo3ega` with a sinusoidal hover wobble. Loads and caches `assets/Eye_Sheet.png` (4 frames of `40 × 40`), plays a ping-pong flap sequence (`0 → 1 → 2 → 3 → 2 → 1`), and pre-builds white-silhouette hit-flash frames.
 - **`Spider.java`:** Erratic pause-and-lunge enemy (`DEFAULT_SIZE = 26.0`, `DEFAULT_HP = 6.5`, `DEFAULT_SPEED = 240.0`, `DEFAULT_CONTACT_DAMAGE = 0.5`). Pauses randomly (`0.4s–1.1s`), then dashes straight toward `3mo3ega` with erratic angle jitter (`±0.6 rad`). Loads and caches all 12 frames of `assets/Spider_Sheet.png` (`4 × 3` of `48 × 48`) with crouch anticipation → mid-air leap arc (`jumpLift` + shrinking shadow) → dive → land slam.
+- **`TamerDosny.java` (Goblin — ranged kiting enemy):** (`DEFAULT_WIDTH = 36.0`, `DEFAULT_HEIGHT = 44.0`, `DEFAULT_HP = 12.0`, `DEFAULT_SPEED = 110.0`, `DEFAULT_CONTACT_DAMAGE = 0.5`). Uses 3-zone AI: **flees** when `3mo3ega` comes closer than `170 px`, **holds position & shoots** red enemy `Projectile`s (`addProjectile(...)`) between `170–320 px`, and **chases** beyond `320 px`. Loads and caches the full 4-directional `assets/Goblin_Sheet.png` (`4 × 6` of `32 × 44` at `1.5×`).
 - **`Hanafy.java` (Floor 1 Boss — Monstro):** `250 HP` boss (`DEFAULT_WIDTH = 84.0`, `DEFAULT_HEIGHT = 72.0`, `DEFAULT_SPEED = 170.0`, `DEFAULT_CONTACT_DAMAGE = 1.0`). Uses a 7-state `enum State` machine (`IDLE`, `HOP`, `CHARGE_SPIT`, `SPIT`, `LEAP_CHARGE`, `LEAP_AIR`, `LAND_SLAM`), fires a 10-shot scattered shotgun cone (`shotgunBurst`) and a 12-shot 360° landing ring (`Slam`), overrides `takeDamage`/`onCollision` to be invulnerable while `isAirBorne()`, flips horizontally to face `3mo3ega`, and renders all 10 `96 × 96` frames of `assets/Monstro_Sheet.png` at `110 × 110` px with a red slam warning ring.
 
 ### 8. `GamePanel.java` *(AI-generated test UI)* & `Main.java`
@@ -285,7 +296,7 @@ Single-room Swing / Java 2D test arena running at ~60 FPS (`javax.swing.Timer`, 
 - Basement room with tiled floor, beveled walls, and wall clamping for player and monsters.
 - Top HUD bar using pixel-art `issac heart.png` / `soul heart.png` (with derived empty containers and crisp half-heart slicing), plus `KEYS`, `TAEMYA MAHSHYA`, `GERSHNAT`, and `BASEMENT I` badge.
 - Bottom **Boss HP bar** featuring `HANAFY`, numeric HP, crimson fill, and his angry `(1,4)` portrait badge from `Monstro_Sheet.png`.
-- Spawns all 5 pickups, 1 `Eye`, 1 `Spider`, 1 `Hanafy` boss (airborne Hanafy renders above `3mo3ega`), and a respawning `TestTurret`.
+- Spawns all 5 pickups, 1 `Eye`, 1 `Spider`, 1 `TamerDosny`, 1 `Hanafy` boss (airborne Hanafy renders above `3mo3ega`), and a respawning `TestTurret`.
 - Game Over overlay with instant restart (`R`).
 
 ---
@@ -302,7 +313,9 @@ See **[SPRITE_SIZES.md](SPRITE_SIZES.md)** for the full pixel-art canvas, scale 
 | `Eye_Sheet.png` | `160 × 40` (4 frames) | `Eye.java` (translucent icy-cyan wings) |
 | `Spider_Sheet.png` | `192 × 144` (12 frames) | `Spider.java` (`4 × 3` of `48 × 48` crouch/leap/dive/land) |
 | `spider_hires.png` | `64 × 64` | High-detail orange Spider-Man hoodie reference sprite |
+| `Goblin_Sheet.png` | `192 × 176` (24 frames) | `TamerDosny.java` (`4 × 6` of `32 × 44`, `DOWN/RIGHT/LEFT/UP`) |
 | `Monstro_Sheet.png` | `480 × 192` (10 frames) | `Hanafy.java` (`5 × 2` of `96 × 96`, 32-color dual-angle boss sheet) |
+| `ta3mya boom.png` | — | Explosion sprite ready for upcoming `Bomb` |
 | `ta3mya tears.png` | `16 × 16` | `Projectile.java` (player shots) |
 | `issac heart.png` | `16 × 16` | `RedHeartPickup.java` & HUD hearts |
 | `soul heart.png` | `16 × 16` | `SoulHeartPickup.java` & HUD Soul Hearts |
@@ -326,6 +339,7 @@ See **[SPRITE_SIZES.md](SPRITE_SIZES.md)** for the full pixel-art canvas, scale 
 | **`Arrow Keys`** | Shoot ta3mya `Projectile` (4 directions, momentum inheritance) |
 | **`F`** | Spawn an extra `Eye` enemy |
 | **`G`** | Spawn an extra `Spider` enemy |
+| **`T`** | Spawn an extra `TamerDosny` (Goblin) enemy |
 | **`B`** | Spawn an extra `Hanafy` boss |
 | **`J`** | Add `+1.0` Soul Heart (test Soul-before-Red damage) |
 | **`H`** | Heal `+1.0` Red Heart (capped at `maxRedHearts`) |
@@ -339,8 +353,7 @@ See **[SPRITE_SIZES.md](SPRITE_SIZES.md)** for the full pixel-art canvas, scale 
 
 - [x] **Core Entities:** `Entity`, `Direction`, `HealthContainer`, `Player`, `Projectile`
 - [x] **Pickups:** `Pickup`, `RedHeartPickup`, `SoulHeartPickup`, `KeyPickup`, `TaemyaMahshyaPickup`, `GershnatPickup`
-- [x] **Monsters & Floor 1 Boss:** `Montster`, `Eye`, `Spider`, and `Hanafy` (Monstro `250 HP` Boss AI State Machine)
-- [ ] **Remaining Monsters:** `Goblin` (ranged blood shots)
+- [x] **Complete Monster Roster & Floor 1 Boss:** `Montster`, `Eye`, `Spider`, `TamerDosny` (Goblin), and `Hanafy` (`250 HP` Boss AI State Machine)
 - [ ] **Obstacles & Bombs:** `Rock`, `Poop`, and timed `Bomb` (using `taemya mahshya.png` + `taemya mahshya_flash.png`)
 - [ ] **Item Design Patterns:**
   - *Mutant Spider* (Decorator Pattern on weapon firing)
