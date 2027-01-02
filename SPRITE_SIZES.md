@@ -35,7 +35,7 @@
 | **Eye** *(Attack Eye)* | `20 × 20` *(or `24 × 20` w/ wings)* | `30 × 30` | `26 × 26` |
 | **Spider** | `24 × 18` *(or `24 × 24`)* | `36 × 27` | `28 × 24` |
 | **Goblin** *(ranged)* | `28 × 36` *(or `32 × 40`)* | `42 × 54` | `36 × 44` |
-| **Monstro (Boss, 250 HP)** | `64 × 56` *(or `64 × 64`)* | `96 × 84` to `96 × 96` *(~2×2 tiles)* | `84 × 72` |
+| **Hanafy (Boss, 250 HP)** | `64 × 56` *(or `64 × 64`)* | `96 × 84` to `96 × 96` *(~2×2 tiles)* | `84 × 72` |
 
 ---
 
@@ -60,7 +60,7 @@
 | **Rock** *(broken by bombs)* | `32 × 32` | `48 × 48` | `44 × 44` |
 | **Poop** *(broken by tears, 4 stages)* | `32 × 32` | `48 × 48` | `44 × 44` |
 | **Door** *(Normal / Locked / Boss / Cracked Secret)* | `48 × 32` *(rotate for left/right)* | `72 × 48` | `56 × 36` trigger zone |
-| **Trapdoor** *(to Catacombs after Monstro)* | `32 × 32` | `48 × 48` | `36 × 36` trigger zone |
+| **Trapdoor** *(to Catacombs after Hanafy)* | `32 × 32` | `48 × 48` | `36 × 36` trigger zone |
 
 ---
 
